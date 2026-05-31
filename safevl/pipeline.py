@@ -28,25 +28,22 @@ from src.dataset.e2e_vpd import apply_visual_prompting, build_model  # noqa: E40
 from .video import extract_frames
 
 
+# Canonical R-1c eval prompt — exact string used to produce the reported
+# Nexar / DADA-2000 / DoTA balanced-accuracy numbers (`scripts/eval/eval_dota_safevl.py`
+# et al., locally — kept verbatim including the double-numbering artifact).
 DEFAULT_PROMPT = (
     "You are a driving scene reasoning assistant.\n"
-    "based on the provided multi-frame input from the ego vehicle's front camera "
-    "and relevant traffic rules, complete the following reasoning steps:\n"
-    "1. scene understanding\n"
-    "briefly describe the overall scene, including lighting, road layout, traffic density, and static background context.\n"
-    "2. key dynamic objects\n"
-    "describe the past behavior and relative position of each crucial moving object [id] that may influence or be influenced by the ego vehicle.\n"
-    "3. behavior prediction\n"
-    "predict the short-term behavior of the ego vehicle and each identified object, based on their current position, motion, and context.\n"
-    "4. risk assessment & justification\n"
-    "analyze the future interactions between the ego vehicle and each object, assessing whether any of them pose a risk due to potential conflicts in trajectory, speed, or limited reaction time. conclude with a safety assessment."
+    "Based on the provided multi-frame input from the ego vehicle’s front camera and relevant traffic rules, complete the following four reasoning steps. Write clearly and concisely.\n"
+    "Provide your reasoning in the following steps:\n"
+    "1. 1. Scene Understanding\n"
+    "Briefly describe the overall scene, including lighting, road layout, traffic density, and static background context.\n"
+    "2. 2. Key Dynamic Objects\n"
+    "Describe the past behavior and relative position of each crucial moving object that may influence or be influenced by the ego vehicle.\n"
+    "3. 3. Behavior Prediction\n"
+    "Predict the short-term behavior of the ego vehicle and each identified object, based on their current position, motion, and context.\n"
+    "4. 4. Risk Assessment & Justification\n"
+    "Analyze the future interactions between the ego vehicle and each object, assessing whether any of them pose a risk due to potential conflicts in trajectory, speed, or limited reaction time. Conclude with a safety assessment."
 )
-
-VERDICT_SUFFIX = (
-    "\n\nBased on the reasoning above, the final binary safety verdict for the "
-    "ego vehicle (one word — either 'safe' or 'unsafe') is:"
-)
-
 
 class SafeVLPipeline:
     """Visual prompting + VLM reasoning + safety verdict in one call.
@@ -99,22 +96,6 @@ class SafeVLPipeline:
         self.processor = AutoProcessor.from_pretrained(processor_path)
         self.tokenizer = self.processor.tokenizer
 
-        self._safe_token_ids, self._unsafe_token_ids = self._resolve_verdict_token_ids()
-
-    def _resolve_verdict_token_ids(self) -> tuple[list[int], list[int]]:
-        """Find candidate token ids for 'safe' / 'unsafe' under various spacings."""
-        def encode(s: str) -> int:
-            ids = self.tokenizer.encode(s, add_special_tokens=False)
-            return ids[0] if ids else None
-
-        safe_variants = [" safe", "safe", " Safe", "Safe"]
-        unsafe_variants = [" unsafe", "unsafe", " Unsafe", "Unsafe"]
-        safe_ids = [tid for tid in (encode(v) for v in safe_variants) if tid is not None]
-        unsafe_ids = [tid for tid in (encode(v) for v in unsafe_variants) if tid is not None]
-        if not safe_ids or not unsafe_ids:
-            raise RuntimeError("Tokenizer did not yield ids for 'safe' / 'unsafe'")
-        return safe_ids, unsafe_ids
-
     def run(
         self,
         video: Optional[str] = None,
@@ -128,10 +109,10 @@ class SafeVLPipeline:
         image paths OR a directory of images).
 
         Returns:
-            dict with keys ``label`` (``"safe"`` | ``"unsafe"``), ``p_safe``,
-            ``p_unsafe``, ``reasoning`` (the raw VLM output), and
-            ``masked_frames`` (paths to the SoM-annotated frames; valid only
-            while ``work_dir`` exists).
+            dict with keys ``label`` (``"safe"`` | ``"unsafe"``),
+            ``reasoning`` (the raw VLM output), and ``masked_frames``
+            (paths to the SoM-annotated frames; valid only while
+            ``work_dir`` exists).
         """
         if (video is None) == (frames is None):
             raise ValueError("Pass exactly one of `video=` or `frames=`")
@@ -152,13 +133,10 @@ class SafeVLPipeline:
             )
 
             reasoning = self._generate_reasoning(masked_paths, prompt)
-            p_safe, p_unsafe = self._verdict_logprobs(masked_paths, prompt, reasoning)
+            label = _parse_verdict(reasoning)
 
-            label = "safe" if p_safe >= p_unsafe else "unsafe"
             return {
                 "label": label,
-                "p_safe": float(p_safe),
-                "p_unsafe": float(p_unsafe),
                 "reasoning": reasoning,
                 "masked_frames": masked_paths if not owned_work_dir else [],
             }
@@ -186,14 +164,30 @@ class SafeVLPipeline:
             )
             if not cands:
                 raise ValueError(f"No images found in {frames}")
-            return cands
-
-        if not isinstance(frames, list) or not frames:
+            frame_list = cands
+        elif isinstance(frames, list) and frames:
+            for p in frames:
+                if not os.path.exists(p):
+                    raise FileNotFoundError(p)
+            frame_list = list(frames)
+        else:
             raise ValueError("`frames` must be a non-empty list or a directory path")
-        for p in frames:
-            if not os.path.exists(p):
-                raise FileNotFoundError(p)
-        return list(frames)
+
+        # Normalize filenames to NNNN.jpg under work_dir so downstream code that
+        # parses the frame index as an int (apply_visual_prompting) always works.
+        norm_dir = os.path.join(work_dir, "raw_frames")
+        os.makedirs(norm_dir, exist_ok=True)
+        out_paths = []
+        for i, src in enumerate(frame_list, start=1):
+            dst = os.path.join(norm_dir, f"{i:04d}.jpg")
+            if src.lower().endswith(".jpg") or src.lower().endswith(".jpeg"):
+                shutil.copyfile(src, dst)
+            else:
+                # convert png/bmp/etc. to jpg
+                from PIL import Image as _Image
+                _Image.open(src).convert("RGB").save(dst, "JPEG")
+            out_paths.append(dst)
+        return out_paths
 
     def _build_messages(self, masked_paths: list[str], prompt: str) -> list[dict]:
         return [
@@ -233,25 +227,20 @@ class SafeVLPipeline:
         )
         return output_text[0]
 
-    @torch.no_grad()
-    def _verdict_logprobs(
-        self, masked_paths: list[str], prompt: str, reasoning: str
-    ) -> tuple[float, float]:
-        """Re-prompt the model with the reasoning + a verdict-elicitation suffix
-        and read next-token logits restricted to safe/unsafe token ids."""
-        messages = self._build_messages(masked_paths, prompt)
-        suffix = reasoning.rstrip() + VERDICT_SUFFIX
-        inputs = self._prepare_inputs(messages, extra_text=suffix)
-        outputs = self.model(**inputs)
-        next_logits = outputs.logits[0, -1]
+def _parse_verdict(text: str) -> str:
+    """Pull the binary safe/unsafe verdict from the generated reasoning.
 
-        safe_logit = torch.logsumexp(next_logits[self._safe_token_ids], dim=0)
-        unsafe_logit = torch.logsumexp(next_logits[self._unsafe_token_ids], dim=0)
-        probs = torch.softmax(torch.stack([safe_logit, unsafe_logit]), dim=0)
-        return probs[0].item(), probs[1].item()
-
-
-def _quick_label_from_text(text: str) -> Optional[str]:
-    """Backup heuristic: scan generated text for an explicit safe/unsafe verdict."""
-    m = re.search(r"\b(unsafe|safe)\b", text.lower())
-    return m.group(1) if m else None
+    This matches the exact ``parse_label`` used by the R-1c eval scripts
+    (`scripts/eval/eval_dota_safevl.py` etc.): strip the ``<think>`` tags,
+    take the last non-empty line, and take the last ``safe`` / ``unsafe``
+    token in that line. Falls back to ``"unsafe"`` if no verdict word is
+    found (matches the model's recall-leaning prior).
+    """
+    cleaned = re.sub(r"</?think>", "", text or "", flags=re.IGNORECASE).strip()
+    lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
+    if lines:
+        last_line = re.sub(r"[^a-z]", " ", lines[-1].lower())
+        for tok in reversed(last_line.split()):
+            if tok in ("safe", "unsafe"):
+                return tok
+    return "unsafe"
