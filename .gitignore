@@ -38,3 +38,13 @@ Thumbs.db
 wandb/
 outputs/
 *.log
+
+# Submission PDF
+*.pdf
+
+# Private / not for public push: rebuttal, dev scripts, SDFT-related files
+rebuttal.md
+rebuttal_experiments/
+scripts/
+*sdft*
+*SDFT*

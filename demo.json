@@ -1,0 +1,32 @@
+[
+  {
+    "id": "nexar_00208_0040",
+    "image": [
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0033.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0034.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0035.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0036.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0037.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0038.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0039.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00208/0040/0040.jpg"
+    ],
+    "source": "nexar",
+    "label": "unsafe"
+  },
+  {
+    "id": "nexar_00072_0042",
+    "image": [
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0035.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0036.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0037.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0038.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0039.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0040.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0041.jpg",
+      "/weka/home/ext-yingzima/scratchaszalay1_ssci/yy/nexar_extracted/00072/0042/0042.jpg"
+    ],
+    "source": "nexar",
+    "label": "unsafe"
+  }
+]
